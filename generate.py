@@ -7,6 +7,7 @@ import hashlib
 import os
 import random
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -47,12 +48,22 @@ def md5(value: str) -> str:
     return hashlib.md5(value.encode("utf-8")).hexdigest()
 
 
-def resolve_uid() -> str:
-    """Return the numeric uid or a fallback string for the cache directory."""
+def resolve_cache_path() -> Path:
+    """Return the cache file path: TMUX_KEYS_CACHE, else the ZPM cache directory."""
+    override = os.environ.get("TMUX_KEYS_CACHE")
+    if override:
+        return Path(override)
+
     getuid = getattr(os, "getuid", None)
-    if callable(getuid):
-        return str(getuid())
-    return "-1"
+    uid = str(getuid()) if callable(getuid) else "-1"
+    base = (
+        os.environ.get("ZSH_TMP_DIR")
+        or os.path.join(
+            os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("TMPDIR") or "/tmp",
+            f"zsh-{uid}",
+        )
+    )
+    return Path(base) / "tmux-keys.zsh"
 
 
 def escape_double_quotes(value: str) -> str:
@@ -192,12 +203,14 @@ def render_script(config: Mapping[str, Any]) -> str:
     views = config["views"]
     view_functions = "".join(render_view(view_name, entries) for view_name, entries in views.items())
 
-    default_view_name = config.get("default_view")
-    if not default_view_name:
-        try:
-            default_view_name = next(iter(views))
-        except StopIteration:
-            raise SystemExit("Invalid configuration: at least one view must be defined.")
+    if not views:
+        raise SystemExit("Invalid configuration: at least one view must be defined.")
+
+    default_view_name = config.get("default_view") or next(iter(views))
+    if default_view_name not in views:
+        raise SystemExit(
+            f"Invalid configuration: default_view '{default_view_name}' is not defined in views."
+        )
 
     case_lines = "\n".join(
         f"        {md5(view_name)}_view) {md5(view_name)}_view ;;"
@@ -205,7 +218,7 @@ def render_script(config: Mapping[str, Any]) -> str:
     )
 
     return (
-        "\nright_status=' '\n\n"
+        "\nright_status=' '\ntmux_keys_script=${0:A}\n\n"
         "function unbind_keys() {\n"
         "  tmux unbind-key -n F1\n"
         "  tmux unbind-key -n F2\n"
@@ -226,13 +239,15 @@ def render_script(config: Mapping[str, Any]) -> str:
         "    display_message=\"display -d 600 '#[fill=colour0 bg=colour${5} align=centre] ${2} '\"\n"
         "  fi\n\n"
         "  tmux_action=''\n\n"
-        '  escaped_action=${3//\"/\\\\\"}\n\n'
+        r"  escaped_action=${3//\\/\\\\}" "\n"
+        r'  escaped_action=${escaped_action//\"/\\\"}' "\n"
+        r'  escaped_action=${escaped_action//\$/\\\$}' "\n\n"
         "  if [ \"$4\" = \"view\" ]; then\n"
-        "    tmux_action=\"run-shell 'zsh ${TMPDIR:-/tmp}/zsh-${UID}/tmux-keys.zsh $3'\"\n"
+        "    tmux_action=\"run-shell 'zsh $tmux_keys_script $3'\"\n"
         "  elif [ \"$4\" = \"insert\" ]; then\n"
-        "    tmux_action=\"send-keys $keys[$1] \\\"$escaped_action\\\"\"\n"
+        "    tmux_action=\"send-keys \\\"$escaped_action\\\"\"\n"
         "  elif [ \"$4\" = \"exec\" ]; then\n"
-        "    tmux_action=\"send-keys $keys[$1] \\\"$escaped_action\\\" C-m\"\n"
+        "    tmux_action=\"send-keys \\\"$escaped_action\\\" C-m\"\n"
         "  elif [ \"$4\" = \"popup\" ]; then\n"
         "    tmux_action=\"display-popup -d '#{pane_current_path}' -w '80%' -h '80%' -- \\\"$escaped_action\\\"\"\n"
         "  elif [ \"$4\" = \"tmux\" ]; then\n"
@@ -260,11 +275,13 @@ def main() -> None:
     config = load_config(config_path)
     script_body = render_script(config)
 
-    tmp_dir = Path(os.environ.get("TMPDIR", "/tmp"))
-    cache_dir = tmp_dir / f"zsh-{resolve_uid()}"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    target_path = cache_dir / "tmux-keys.zsh"
-    target_path.write_text(script_body, encoding="utf-8")
+    target_path = resolve_cache_path()
+    target_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=target_path.parent, prefix=target_path.name + ".", delete=False
+    ) as tmp:
+        tmp.write(script_body)
+    os.replace(tmp.name, target_path)
 
 
 if __name__ == "__main__":

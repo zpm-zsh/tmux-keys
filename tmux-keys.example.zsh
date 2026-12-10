@@ -1,5 +1,6 @@
 
 left_status=''
+tmux_keys_script=${0:A}
 
 function unbind_keys() {
   tmux unbind-key -n F1
@@ -23,14 +24,16 @@ function create_key() {
   fi
 
   tmux_action=''
-  escaped_action=${3//\"/\\\"}
+  escaped_action=${3//\\/\\\\}
+  escaped_action=${escaped_action//\"/\\\"}
+  escaped_action=${escaped_action//\$/\\\$}
 
   if [ "$4" = "view" ]; then
-    tmux_action="run-shell 'zsh ${TMPDIR:-/tmp}/zsh-${UID}/tmux-keys.zsh $3'"
+    tmux_action="run-shell 'zsh $tmux_keys_script $3'"
   elif [ "$4" = "insert" ]; then
-    tmux_action="send-keys $keys[$1] \"$escaped_action\""
+    tmux_action="send-keys \"$escaped_action\""
   elif [ "$4" = "exec" ]; then
-    tmux_action="send-keys $keys[$1] \"$escaped_action\" C-m"
+    tmux_action="send-keys \"$escaped_action\" C-m"
   elif [ "$4" = "popup" ]; then
     tmux_action="display-popup -d '#{pane_current_path}' -w '80%' -h '80%' -- \"$escaped_action\""
   elif [ "$4" = "tmux" ]; then

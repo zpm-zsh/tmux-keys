@@ -7,7 +7,7 @@ Make shortcut toolbar for F1-F12 keys in Tmux.
 ## Requirements
 
 - zsh
-- nodejs (only if for automatic generation of config)
+- python3 with PyYAML (only for automatic generation of config)
 - tmux
 
 ## Installation

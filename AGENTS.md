@@ -16,7 +16,7 @@
 - Если конфиг не найден ни в одном месте, создается пример в первом пути (`$XDG_CONFIG_HOME/tmux/keys.yaml`).
 
 ## Cache/Regeneration Rules
-- Кэш: `${TMPDIR:-/tmp}/zsh-${UID}/tmux-keys.zsh`.
+- Кэш: `${ZSH_TMP_DIR:-${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/zsh-${UID}}/tmux-keys.zsh`.
 - Кэш считается актуальным только если он новее:
   - выбранного YAML-конфига
   - `generate.py`
